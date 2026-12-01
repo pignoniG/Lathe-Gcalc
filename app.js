@@ -20,7 +20,7 @@ const DEFAULTS = {
   hub: 12,                                  // shaft/nut clearance radius
   backlash: 0.15,
 };
-const DEFAULT_SETUP = { driver: 35, a: 100, compound: true, b: 50, out: 84, pos: 1, flip: false };
+const DEFAULT_SETUP = { driver: 35, a: 100, compound: true, b: 50, out: 84, pos: 1 };
 
 const LS_KEY = 'lathe-gcalc-v2';
 let saved = {};
@@ -49,7 +49,7 @@ function pitchOf(t, pos) {
 }
 
 /* Solve banjo position and run every fit check for a train. */
-function solve(t, flip = setup.flip) {
+function solve(t) {
   const O = { x: 0, y: 0 };
   const D = { x: +cfg.dx, y: +cfg.dy };
   const B = t.compound ? t.b : t.a;
@@ -72,8 +72,11 @@ function solve(t, flip = setup.flip) {
     const h = Math.sqrt(Math.max(0, r * r - a * a));
     const bx = D.x * a / L, by = D.y * a / L;
     const px = -D.y / L, py = D.x / L;
-    const sgn = flip ? 1 : -1;
-    S = { x: bx + sgn * h * px, y: by + sgn * h * py };
+    // Two stud positions satisfy both meshes; use the one the lock bolt can hold.
+    const cands = [-1, 1].map(sg => ({ x: bx + sg * h * px, y: by + sg * h * py }))
+      .map(p => ({ p, lk: lockAngle(p) }));
+    cands.sort((a, b) => b.lk.margin - a.lk.margin);
+    S = cands[0].p;
   }
 
   const inSlot = r >= cfg.rmin && r <= cfg.rmax;
@@ -98,7 +101,7 @@ function solve(t, flip = setup.flip) {
 
   // Lock bolt: fixed on the gearbox, must sit inside the banjo's short slot.
   if (reach) {
-    const lk = lockAngle(S, flip);
+    const lk = lockAngle(S);
     checks.push({ ok: lk.ok, msg: lk.ok
       ? `Lock bolt in short slot (${fmt(lk.margin, 1)}° of swing to spare)`
       : `Banjo can't be locked: bolt is ${fmt(-lk.margin, 1)}° past the end of the short slot` });
@@ -194,10 +197,10 @@ const LOCK_SLOT = [[59.7, 37.2], [35.0, 61.9]];
 
 /* Where the lock bolt falls in the short slot for a stud position S.
    The slot is roughly tangential, so treat it as an angular window seen from the pivot. */
-function lockAngle(S, flip) {
+function lockAngle(S) {
   const r = Math.hypot(S.x, S.y);
-  const u = { x: S.x / r, y: S.y / r }, side = flip ? -1 : 1;
-  const lat = { x: side * u.y, y: -side * u.x };
+  const u = { x: S.x / r, y: S.y / r };
+  const lat = { x: u.y, y: -u.x };
   const b = { x: +cfg.bx, y: +cfg.by };
   const phi = Math.atan2(b.x * lat.x + b.y * lat.y, b.x * u.x + b.y * u.y) * 180 / Math.PI;
   const [lo, hi] = LOCK_SLOT.map(([a, l]) => Math.atan2(l, a) * 180 / Math.PI).sort((x, y) => x - y);
@@ -228,8 +231,7 @@ function draw() {
 
   // Banjo
   const u = { x: g.S.x / g.r, y: g.S.y / g.r };
-  const side = setup.flip ? -1 : 1;
-  const lat = { x: side * u.y, y: -side * u.x };
+  const lat = { x: u.y, y: -u.x };
   const W = ([al, la]) => [al * u.x + la * lat.x, al * u.y + la * lat.y];
   const banjo = el('g', {}, svg);
   el('path', { class: 'banjo', d: smooth(BANJO.map(W)) }, banjo);
@@ -337,7 +339,6 @@ function buildSetupControls() {
   setup.b = fillSelect($('s-b'), U, setup.b);
   setup.out = fillSelect($('s-out'), uniq(nums(cfg.outputs)), setup.out);
   $('s-compound').checked = setup.compound;
-  $('flip').checked = setup.flip;
   const seg = $('s-pos'); seg.textContent = '';
   for (let i = 1; i <= 6; i++) {
     const b = document.createElement('button');
@@ -450,7 +451,6 @@ function init() {
   $('s-b').onchange = e => { setup.b = +e.target.value; update(); };
   $('s-out').onchange = e => { setup.out = +e.target.value; update(); };
   $('s-compound').onchange = e => { setup.compound = e.target.checked; update(); };
-  $('flip').onchange = e => { setup.flip = e.target.checked; update(); };
   $('dims').onchange = draw;
   for (const id of ['f-target', 'f-unit', 'f-fitonly']) $(id).addEventListener('input', renderFind);
 
