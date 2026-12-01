@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lathe Change-Gear Calculator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Lathe Change-Gear Calculator</h1>
+    <span class="sub">Module 1.5 · banjo on the 84T gearbox shaft · 6-position gearbox</span>
+  </header>
+
+  <main>
+    <section class="stage">
+      <svg id="view" viewBox="-200 -260 320 430" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="stage-bar">
+        <label><input type="checkbox" id="animate" checked> Animate</label>
+        <label><input type="checkbox" id="dims" checked> Dimensions</label>
+        <label><input type="checkbox" id="flip"> Flip banjo side</label>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <nav class="tabs">
+        <button data-tab="setup" class="active">Setup</button>
+        <button data-tab="find">Find thread</button>
+        <button data-tab="chart">Chart</button>
+        <button data-tab="machine">Machine</button>
+      </nav>
+
+      <!-- SETUP -->
+      <div class="tab" id="tab-setup">
+        <div class="result">
+          <div class="pitch"><span id="r-pitch">–</span><small>mm</small></div>
+          <div class="tpi"><span id="r-tpi">–</span> TPI</div>
+          <div id="r-status" class="status"></div>
+        </div>
+
+        <div class="grid">
+          <label>Driver <small>(spindle side)</small>
+            <select id="s-driver"></select></label>
+          <label>Stud gear A <small>(meshes driver)</small>
+            <select id="s-a"></select></label>
+          <label class="check"><input type="checkbox" id="s-compound"> Compound (second gear on stud)</label>
+          <label id="row-b">Stud gear B <small>(meshes output)</small>
+            <select id="s-b"></select></label>
+          <label>Output <small>(gearbox input)</small>
+            <select id="s-out"></select></label>
+          <label>Gearbox position
+            <div class="seg" id="s-pos"></div></label>
+        </div>
+
+        <table class="kv" id="r-geom"></table>
+      </div>
+
+      <!-- FIND -->
+      <div class="tab hidden" id="tab-find">
+        <div class="grid two">
+          <label>Target
+            <input type="number" id="f-target" value="1.75" step="any" min="0"></label>
+          <label>Unit
+            <select id="f-unit"><option value="mm">mm pitch</option><option value="tpi">TPI</option></select></label>
+          <label class="check wide"><input type="checkbox" id="f-fitonly" checked> Only setups that fit on the banjo</label>
+        </div>
+        <p class="hint">Click a row to load it into Setup.</p>
+        <table class="list" id="f-results"></table>
+      </div>
+
+      <!-- CHART -->
+      <div class="tab hidden" id="tab-chart">
+        <p class="hint">Every pitch your current gear set can make, by train and gearbox position. Cells that don't fit on the banjo are struck out.</p>
+        <div id="c-table"></div>
+      </div>
+
+      <!-- MACHINE -->
+      <div class="tab hidden" id="tab-machine">
+        <div class="grid two">
+          <label class="wide">Gear inventory <small>(teeth, comma separated; repeat a number for duplicates)</small>
+            <input type="text" id="m-gears"></label>
+          <label>Gears that fit the driver shaft<input type="text" id="m-drivers"></label>
+          <label>Gears that fit the output shaft<input type="text" id="m-outputs"></label>
+          <label>Module (mm)<input type="number" id="m-module" step="any"></label>
+          <label>Leadscrew constant K <small>(mm / output rev at pos. 1)</small>
+            <input type="number" id="m-k" step="any"></label>
+          <label class="wide">Gearbox factors, positions 1–6
+            <input type="text" id="m-box"></label>
+          <label>Driver X from pivot (mm)<input type="number" id="m-dx" step="any"></label>
+          <label>Driver Y from pivot (mm, up = −)<input type="number" id="m-dy" step="any"></label>
+          <label>Slot: min stud radius (mm)<input type="number" id="m-rmin" step="any"></label>
+          <label>Slot: max stud radius (mm)<input type="number" id="m-rmax" step="any"></label>
+          <label>Shaft / nut clearance radius (mm)<input type="number" id="m-hub" step="any"></label>
+          <label>Backlash allowance (mm)<input type="number" id="m-backlash" step="any"></label>
+        </div>
+        <p class="hint">Settings are saved in this browser. <button id="m-reset" class="link">Reset to defaults</button></p>
+        <p class="hint">pitch = (Driver / A) × (B / Output) × K × gearbox factor. With the defaults this reproduces every value on the machine's thread plate.</p>
+      </div>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
