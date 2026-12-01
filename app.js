@@ -8,6 +8,7 @@
 
 const DEFAULTS = {
   gears: '21, 35, 50, 84, 100',
+  custom: [],                               // [{ z, where: 'any'|'stud'|'driver'|'out' }]
   drivers: '21, 35',
   outputs: '84',
   module: 1.5,
@@ -35,6 +36,19 @@ const save = () => localStorage.setItem(LS_KEY, JSON.stringify({
 const nums = s => String(s).split(/[,\s;]+/).map(Number).filter(n => n > 0 && Number.isFinite(n));
 const counts = list => list.reduce((m, z) => (m[z] = (m[z] || 0) + 1, m), {});
 const uniq = list => [...new Set(list)].sort((a, b) => a - b);
+/* Gear lists per shaft: owned gears plus any custom ("what if") gears. */
+const customs = () => Array.isArray(cfg.custom) ? cfg.custom : [];
+const customFor = (...w) => customs().filter(c => c.where === 'any' || w.includes(c.where)).map(c => c.z);
+const owned = () => nums(cfg.gears);
+const haveCounts = () => counts([...owned(), ...customs().map(c => c.z)]);
+const studGears = () => uniq([...owned(), ...customFor('stud')]);
+const driverGears = () => uniq([...nums(cfg.drivers).filter(z => owned().includes(z)), ...customFor('driver')]);
+const outputGears = () => uniq([...nums(cfg.outputs), ...customFor('out')]);
+const isCustom = z => !owned().includes(z) && customs().some(c => c.z === z);
+const gz = z => isCustom(z) ? `${z}*` : `${z}`;
+const gt = z => `${z}T` + (isCustom(z) ? '*' : '');
+const usesCustom = t => [t.driver, t.a, t.compound ? t.b : t.a, t.out].some(isCustom);
+
 const boxFactors = () => { const f = nums(cfg.box); while (f.length < 6) f.push(1); return f.slice(0, 6); };
 
 const tipR = z => cfg.module * (z + 2) / 2;
@@ -138,7 +152,7 @@ function solve(t) {
   }
 
   // Inventory
-  const have = counts(nums(cfg.gears));
+  const have = haveCounts();
   const used = counts([t.driver, t.a, ...(t.compound ? [t.b] : []), t.out]);
   const short = Object.entries(used).filter(([z, n]) => (have[z] || 0) < n).map(([z]) => z + 'T');
   if (short.length) checks.push({ ok: false, msg: `You don't have enough ${short.join(', ')} gears` });
@@ -152,13 +166,13 @@ function solve(t) {
 
 /* All trains the inventory allows. */
 function allTrains() {
-  const inv = nums(cfg.gears), have = counts(inv), U = uniq(inv);
+  const have = haveCounts(), U = studGears();
   const ok = t => {
     const used = counts([t.driver, t.a, ...(t.compound ? [t.b] : []), t.out]);
     return Object.entries(used).every(([z, n]) => (have[z] || 0) >= n);
   };
   const out = [];
-  for (const driver of uniq(nums(cfg.drivers))) for (const o of uniq(nums(cfg.outputs))) for (const a of U) {
+  for (const driver of driverGears()) for (const o of outputGears()) for (const a of U) {
     const s = { driver, a, compound: false, b: a, out: o };
     if (ok(s)) out.push(s);
     for (const b of U) {
@@ -169,8 +183,8 @@ function allTrains() {
   return out;
 }
 const trainLabel = t => t.compound
-  ? `${t.driver} → ${t.a}/${t.b} → ${t.out}`
-  : `${t.driver} → ${t.a} → ${t.out}`;
+  ? `${gz(t.driver)} → ${gz(t.a)}/${gz(t.b)} → ${gz(t.out)}`
+  : `${gz(t.driver)} → ${gz(t.a)} → ${gz(t.out)}`;
 
 /* ------------------------------------------------------------------ *
  *  SVG drawing
@@ -275,7 +289,7 @@ function draw() {
   const gears = [];
   const addGear = (id, z, c, plane) => {
     const grp = el('g', {}, svg);
-    const cls = 'gear ' + plane + (g.clash.has(id) ? ' clash' : '');
+    const cls = 'gear ' + plane + (g.clash.has(id) ? ' clash' : '') + (isCustom(z) ? ' custom' : '');
     const path = el('path', { class: cls, d: gearPath(z), 'fill-rule': 'evenodd' }, grp);
     el('circle', { class: 'pitchc', cx: 0, cy: 0, r: pitchR(z) }, grp);
     el('line', { class: 'mark', x1: rootR(z) * 0.55, y1: 0, x2: rootR(z) * 0.85, y2: 0 }, grp);
@@ -300,9 +314,9 @@ function draw() {
 
   // Labels
   const lab = (c, txt, dy = 0) => { const n = el('text', { class: 'lbl', x: c.x, y: c.y + dy }, svg); n.textContent = txt; };
-  lab(g.D, `${t.driver}T`, -9);
-  lab(g.S, t.compound ? `${t.a}/${t.b}T` : `${t.a}T`, -9);
-  lab(g.O, `${t.out}T`, -9);
+  lab(g.D, `${gt(t.driver)}`, -9);
+  lab(g.S, t.compound ? `${gz(t.a)}/${gt(t.b)}` : `${gt(t.a)}`, -9);
+  lab(g.O, `${gt(t.out)}`, -9);
 
   // Dimensions
   if (showDims) {
@@ -360,18 +374,19 @@ const currentTrain = () => ({ driver: +setup.driver, a: +setup.a, compound: !!se
 
 function fillSelect(sel, list, value) {
   sel.textContent = '';
-  for (const z of list) { const o = document.createElement('option'); o.value = z; o.textContent = `${z}T`; sel.appendChild(o); }
+  for (const z of list) { const o = document.createElement('option'); o.value = z; o.textContent = `${gt(z)}`; sel.appendChild(o); }
   if (!list.includes(+value) && list.length) value = list[0];
   sel.value = value;
   return +value;
 }
 
 function buildSetupControls() {
-  const U = uniq(nums(cfg.gears));
-  setup.driver = fillSelect($('s-driver'), uniq([...nums(cfg.drivers)].filter(z => U.includes(z))).concat(), setup.driver);
+  const U = studGears();
+  setup.driver = fillSelect($('s-driver'), driverGears(), setup.driver);
   setup.a = fillSelect($('s-a'), U, setup.a);
   setup.b = fillSelect($('s-b'), U, setup.b);
-  setup.out = fillSelect($('s-out'), uniq(nums(cfg.outputs)), setup.out);
+  setup.out = fillSelect($('s-out'), outputGears(), setup.out);
+  renderCustomList();
   $('s-compound').checked = setup.compound;
   const seg = $('s-pos'); seg.textContent = '';
   for (let i = 1; i <= 6; i++) {
@@ -393,13 +408,13 @@ const knobText = pos => { const k = knobs(pos); return `L ${k.left} · R ${k.rig
 function assemblyRows(t) {
   // Plate convention: back = next to the machine, front = outside.
   return t.compound ? [
-    ['Top (driver) shaft', t.driver + 'T', ''],
-    ['Banjo stud', t.a + 'T', t.b + 'T'],
-    ['Gearbox shaft', 'spacer', t.out + 'T'],
+    ['Top (driver) shaft', gt(t.driver), ''],
+    ['Banjo stud', gt(t.a), gt(t.b)],
+    ['Gearbox shaft', 'spacer', gt(t.out)],
   ] : [
-    ['Top (driver) shaft', t.driver + 'T', ''],
-    ['Banjo stud', t.a + 'T (idler)', ''],
-    ['Gearbox shaft', t.out + 'T', 'spacer'],
+    ['Top (driver) shaft', gt(t.driver), ''],
+    ['Banjo stud', gt(t.a) + ' (idler)', ''],
+    ['Gearbox shaft', gt(t.out), 'spacer'],
   ];
 }
 
@@ -410,7 +425,7 @@ function markOptions() {
     for (const o of $(id).options) {
       const alt = { ...t, [key]: +o.value };
       if (key === 'a' && !t.compound) alt.b = alt.a;
-      o.textContent = `${o.value}T` + (solve(alt).fits ? '' : '  — won’t fit');
+      o.textContent = `${gt(+o.value)}` + (isCustom(+o.value) ? ' (custom)' : '') + (solve(alt).fits ? '' : '  — won’t fit');
     }
   }
 }
@@ -425,6 +440,66 @@ function nearestFitting(p) {
     }
   }
   return best;
+}
+
+const WHERE_LABEL = { any: 'any shaft', stud: 'banjo stud', driver: 'driver shaft', out: 'gearbox shaft' };
+
+function renderCustomList() {
+  const box = $('cg-list');
+  box.innerHTML = customs().map((c, i) => `<span class="chip">${c.z}T <small>· ${WHERE_LABEL[c.where]} · Ø${fmt(2 * tipR(c.z), 1)}</small>` +
+    `<button data-i="${i}" title="Remove ${c.z}T" aria-label="Remove ${c.z}T">×</button></span>`).join('');
+  box.querySelectorAll('button').forEach(b => b.onclick = () => {
+    cfg.custom = customs().filter((_, i) => i !== +b.dataset.i);
+    buildSetupControls(); update();
+  });
+}
+
+/* Add a custom gear and put it straight into the matching slot so the result shows at once. */
+function addCustomGear(z, where, select = true) {
+  cfg.custom = [...customs(), { z, where }];
+  if (select) {
+    if (where === 'driver') setup.driver = z;
+    else if (where === 'out') setup.out = z;
+    else if (where === 'stud-b') { setup.compound = true; setup.b = z; }
+    else setup.a = z;
+  }
+  if (where === 'stud-b') cfg.custom[cfg.custom.length - 1].where = 'stud';
+  buildSetupControls(); update();
+}
+
+function onAddCustom() {
+  const z = Math.round(parseFloat($('cg-z').value));
+  const msg = $('cg-msg');
+  if (!(z >= 10 && z <= 250)) { msg.textContent = 'Enter a tooth count between 10 and 250.'; msg.className = 'hint bad'; return; }
+  msg.textContent = ''; msg.className = 'hint';
+  $('cg-z').value = '';
+  addCustomGear(z, $('cg-where').value);
+}
+
+/* With one extra gear, which tooth count gets closest to the target? */
+function suggestGears(target) {
+  const saved = cfg.custom, out = [];
+  for (const where of ['stud', 'stud-b', 'driver', 'out']) {
+    let best = null;
+    for (let z = 15; z <= 127; z++) {
+      // Only owned gears + this one candidate, so it really is one extra gear
+      cfg.custom = [{ z, where: where === 'stud-b' ? 'stud' : where }];
+      for (const t of allTrains()) {
+        // The new gear must sit where we're proposing it
+        const slot = { stud: t.a, 'stud-b': t.compound ? t.b : null, driver: t.driver, out: t.out }[where];
+        if (slot !== z) continue;
+        if (!solve(t).fits) continue;
+        for (let pos = 1; pos <= 6; pos++) {
+          const e = Math.abs(pitchOf(t, pos) - target) / target;
+          if (!best || e < best.e - 1e-12 || (Math.abs(e - best.e) < 1e-12 && !t.compound && best.t.compound))
+            best = { z, where, t, pos, e, p: pitchOf(t, pos) };
+        }
+      }
+    }
+    if (best) out.push(best);
+  }
+  cfg.custom = saved;
+  return out.sort((a, b) => a.e - b.e);
 }
 
 function update() {
@@ -518,6 +593,24 @@ function renderFind() {
       `<td class="${Math.abs(r.err) < 1e-9 ? 'err0' : ''}">${Math.abs(r.err) < 1e-9 ? 'exact' : (r.err > 0 ? '+' : '') + fmt(r.err * 100, 1) + '%'}</td></tr>`).join('') +
     `</tbody>` : '';
   tbl.querySelectorAll('tbody tr[data-i]').forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; loadTrain(r.t, r.pos); });
+
+  // Suggest one extra gear when nothing is exact
+  const sg = $('f-suggest'); sg.textContent = '';
+  const exact = all.some(r => r.fits && Math.abs(r.err) < 1e-9);
+  if (!exact && !$('tab-find').classList.contains('hidden')) {
+    const list = suggestGears(target).filter(x => x.e < Math.abs(all[0] ? all[0].err : 1) - 1e-9 || !all.length).slice(0, 3);
+    if (list.length) {
+      const h = document.createElement('p'); h.className = 'hint'; h.textContent = 'Or make one extra gear:'; sg.appendChild(h);
+      for (const x of list) {
+        const b = document.createElement('button'); b.className = 'suggest';
+        const where = { stud: 'on the banjo stud', 'stud-b': 'as the second stud gear', driver: 'on the driver shaft', out: 'on the gearbox shaft' }[x.where];
+        b.innerHTML = `Add a <b>${x.z}T</b> ${where} → ${fmtP(x.p)} mm ` + (x.e < 1e-9 ? '<b>(exact)</b>' : `(${x.p > target ? '+' : '−'}${fmt(x.e * 100, 2)}%)`) +
+          `<br><small>${x.t.compound ? `${x.t.driver} → ${x.t.a}/${x.t.b} → ${x.t.out}` : `${x.t.driver} → ${x.t.a} → ${x.t.out}`}, ${knobText(x.pos)}</small>`;
+        b.onclick = () => { addCustomGear(x.z, x.where, false); loadTrain(x.t, x.pos); };
+        sg.appendChild(b);
+      }
+    }
+  }
 }
 
 function renderChart() {
@@ -536,6 +629,7 @@ function renderChart() {
 }
 
 function switchTab(name) {
+  if (name === 'find') setTimeout(renderFind, 0);
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('hidden', t.id !== 'tab-' + name));
 }
@@ -565,6 +659,9 @@ function init() {
   $('s-out').onchange = e => { setup.out = +e.target.value; update(); };
   $('s-compound').onchange = e => { setup.compound = e.target.checked; update(); };
   $('dims').onchange = draw;
+  $('cg-add').onclick = onAddCustom;
+  $('cg-z').addEventListener('keydown', e => { if (e.key === 'Enter') onAddCustom(); });
+  $('cg-z').addEventListener('input', () => { const z = Math.round(parseFloat($('cg-z').value)); $('cg-msg').className = 'hint'; $('cg-msg').textContent = z >= 10 ? `${z}T: Ø ${fmt(2 * tipR(z), 1)} mm outside, Ø ${fmt(2 * pitchR(z), 1)} mm pitch` : ''; });
   for (const id of ['f-target', 'f-unit', 'f-fitonly', 'f-tol']) $(id).addEventListener('input', renderFind);
 
   buildSetupControls();

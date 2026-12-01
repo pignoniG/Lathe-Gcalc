@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lathe Change-Gear Calculator</title>
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <header>
@@ -59,6 +59,22 @@
             <div class="seg" id="s-pos"></div></label>
         </div>
 
+        <div class="custom-gears">
+          <h3>Custom gears <small>(try a gear you don't have yet)</small></h3>
+          <div class="addgear">
+            <input type="number" id="cg-z" min="10" max="250" step="1" placeholder="Teeth" aria-label="Tooth count">
+            <select id="cg-where" aria-label="Which shaft">
+              <option value="stud">on banjo stud</option>
+              <option value="driver">on driver shaft</option>
+              <option value="out">on gearbox shaft</option>
+              <option value="any">any shaft</option>
+            </select>
+            <button id="cg-add" type="button">Add &amp; try</button>
+          </div>
+          <p class="hint" id="cg-msg"></p>
+          <div class="chips" id="cg-list"></div>
+        </div>
+
         <table class="kv" id="r-geom"></table>
       </div>
 
@@ -75,6 +91,7 @@
         </div>
         <p class="hint" id="f-msg">Click a row to load it into Setup.</p>
         <table class="list" id="f-results"></table>
+        <div id="f-suggest"></div>
       </div>
 
       <!-- CHART -->
@@ -112,6 +129,6 @@
     </aside>
   </main>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

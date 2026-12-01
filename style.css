@@ -152,3 +152,18 @@ summary { cursor: pointer; color: var(--muted); }
 .assembly td { padding: 6px; border-bottom: 1px solid var(--line); }
 .assembly td.g { font-weight: 650; }
 .assembly td.none { color: var(--muted); }
+
+.custom-gears { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.custom-gears h3 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.custom-gears h3 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.addgear { display: grid; grid-template-columns: 80px 1fr auto; gap: 8px; }
+.addgear button { font: inherit; padding: 7px 12px; border-radius: 7px; border: 0; background: var(--accent); color: #fff; cursor: pointer; font-weight: 600; }
+.hint.bad { color: var(--bad); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border: 1px dashed var(--accent); border-radius: 999px; font-weight: 600; font-size: 13px; }
+.chip small { font-weight: 400; color: var(--muted); }
+.chip button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 6px; }
+.chip button:hover { color: var(--bad); }
+#f-suggest { margin-top: 14px; }
+#f-suggest .suggest small { color: var(--muted); }
+#view .gear.custom { stroke: var(--accent); stroke-width: .8; stroke-dasharray: 2 1.2; }
