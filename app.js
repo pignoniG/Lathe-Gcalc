@@ -15,6 +15,7 @@ const DEFAULTS = {
   box: '1, 1.5, 0.5, 0.25, 1.25, 0.75',     // gearbox factors pos 1..6
   dx: -86, dy: -143,                        // driver shaft relative to pivot (from drawing)
   dboss: 34.8,                              // driver shaft boss diameter
+  bx: -68, by: 18,                          // banjo lock bolt (fixed on gearbox), from drawing
   rmin: 42, rmax: 146,                      // stud travel along the 120 mm slot
   hub: 12,                                  // shaft/nut clearance radius
   backlash: 0.15,
@@ -93,6 +94,14 @@ function solve(t, flip = setup.flip) {
       need(dDO - tipR(t.driver) >= hub, `Driver vs output shaft: ${fmt(dDO - tipR(t.driver) - hub, 1)} mm clearance`, 'driver');
       need(dDO - tipR(t.out) >= boss, `Output vs driver shaft boss: ${fmt(dDO - tipR(t.out) - boss, 1)} mm clearance`, 'out');
     }
+  }
+
+  // Lock bolt: fixed on the gearbox, must sit inside the banjo's short slot.
+  if (reach) {
+    const lk = lockAngle(S, flip);
+    checks.push({ ok: lk.ok, msg: lk.ok
+      ? `Lock bolt in short slot (${fmt(lk.margin, 1)}° of swing to spare)`
+      : `Banjo can't be locked: bolt is ${fmt(-lk.margin, 1)}° past the end of the short slot` });
   }
 
   // Inventory
@@ -179,6 +188,23 @@ const capsule = (x1, y1, x2, y2, w) => {
   return `M${x1 + nx} ${y1 + ny}L${x2 + nx} ${y2 + ny}A${r} ${r} 0 0 0 ${x2 - nx} ${y2 - ny}L${x1 - nx} ${y1 - ny}A${r} ${r} 0 0 0 ${x1 + nx} ${y1 + ny}Z`;
 };
 
+// Short (lock) slot end-arc centres in banjo local coords, measured from the drawing
+// where the bolt sits at one end of the slot.
+const LOCK_SLOT = [[59.7, 37.2], [35.0, 61.9]];
+
+/* Where the lock bolt falls in the short slot for a stud position S.
+   The slot is roughly tangential, so treat it as an angular window seen from the pivot. */
+function lockAngle(S, flip) {
+  const r = Math.hypot(S.x, S.y);
+  const u = { x: S.x / r, y: S.y / r }, side = flip ? -1 : 1;
+  const lat = { x: side * u.y, y: -side * u.x };
+  const b = { x: +cfg.bx, y: +cfg.by };
+  const phi = Math.atan2(b.x * lat.x + b.y * lat.y, b.x * u.x + b.y * u.y) * 180 / Math.PI;
+  const [lo, hi] = LOCK_SLOT.map(([a, l]) => Math.atan2(l, a) * 180 / Math.PI).sort((x, y) => x - y);
+  const margin = Math.min(phi - lo, hi - phi);
+  return { ok: margin >= 0, margin, phi };
+}
+
 // Banjo outline in local coords: [along arm, lateral], traced from the drawing (pivot = 0,0)
 const BANJO = [[-21, 0], [-5, 27], [15, 47], [21, 64], [34, 73], [43, 71], [71, 45], [72, 29], [84, 20],
   [120, 19.5], [154, 19.5], [171, 0], [154, -19.5], [60, -20], [-1.5, -20], [-15, -14]];
@@ -209,9 +235,7 @@ function draw() {
   el('path', { class: 'banjo', d: smooth(BANJO.map(W)) }, banjo);
   const s1 = W([42.2, 0]), s2 = W([146.5, 0]);
   el('path', { class: 'slot', d: capsule(...s1, ...s2, 15) }, banjo);
-  const sc = [47.4, 47.4], sd = [11.7, -11.7];
-  const a1 = W([sc[0] - sd[0], sc[1] - sd[1]]), a2 = W([sc[0] + sd[0], sc[1] + sd[1]]);
-  el('path', { class: 'slot', d: capsule(...a1, ...a2, 10) }, banjo);
+  el('path', { class: 'slot', d: capsule(...W(LOCK_SLOT[0]), ...W(LOCK_SLOT[1]), 10) }, banjo);
 
   // Gears: back plane first (driver + A), then front plane (B + output)
   const gears = [];
@@ -233,6 +257,10 @@ function draw() {
 
   // Shafts
   for (const c of [g.D, g.S, g.O]) el('circle', { class: 'shaft', cx: c.x, cy: c.y, r: 4 }, svg);
+  // Lock bolt (hex nut), fixed on the gearbox
+  const hex = [...Array(6)].map((_, i) => `${+cfg.bx + 6.5 * Math.cos(i * Math.PI / 3)},${+cfg.by + 6.5 * Math.sin(i * Math.PI / 3)}`).join(' ');
+  el('polygon', { class: 'bolt' + (g.checks.some(c => !c.ok && c.msg.startsWith('Banjo can')) ? ' bad' : ''), points: hex }, svg);
+  el('circle', { class: 'shaft', cx: cfg.bx, cy: cfg.by, r: 3 }, svg);
 
   // Labels
   const lab = (c, txt, dy = 0) => { const n = el('text', { class: 'lbl', x: c.x, y: c.y + dy }, svg); n.textContent = txt; };
@@ -399,7 +427,7 @@ function switchTab(name) {
 }
 
 const MACHINE_FIELDS = { 'm-gears': 'gears', 'm-drivers': 'drivers', 'm-outputs': 'outputs', 'm-module': 'module',
-  'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-dboss': 'dboss', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
+  'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-dboss': 'dboss', 'm-bx': 'bx', 'm-by': 'by', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
 
 function loadMachineFields() {
   for (const [id, key] of Object.entries(MACHINE_FIELDS)) $(id).value = cfg[key];

@@ -108,6 +108,8 @@ button.link { border: 0; background: none; color: var(--accent); cursor: pointer
 #view .body { fill: var(--body); opacity: .35; }
 #view .head { opacity: .22; }
 #view .boss { fill: none; stroke: var(--steel-dark); stroke-width: .5; stroke-dasharray: 1.5 1; }
+#view .bolt { fill: var(--steel); stroke: var(--ink); stroke-width: .5; }
+#view .bolt.bad { fill: var(--bad); }
 #view .banjo { fill: var(--banjo); opacity: .85; }
 #view .slot { fill: var(--bg); }
 #view .gear { stroke: var(--steel-dark); stroke-width: .4; fill-opacity: .82; }
