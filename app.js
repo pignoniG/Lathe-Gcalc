@@ -13,19 +13,22 @@ const DEFAULTS = {
   module: 1.5,
   k: 4.8,                                   // mm per output-gear rev, gearbox pos 1
   box: '1, 1.5, 0.5, 0.25, 1.25, 0.75',     // gearbox factors pos 1..6
-  dx: -97, dy: -145,                        // driver shaft relative to pivot (from photo)
+  dx: -86, dy: -143,                        // driver shaft relative to pivot (from drawing)
+  dboss: 34.8,                              // driver shaft boss diameter
   rmin: 42, rmax: 146,                      // stud travel along the 120 mm slot
   hub: 12,                                  // shaft/nut clearance radius
   backlash: 0.15,
 };
 const DEFAULT_SETUP = { driver: 35, a: 100, compound: true, b: 50, out: 84, pos: 1, flip: false };
 
-const LS_KEY = 'lathe-gcalc-v1';
+const LS_KEY = 'lathe-gcalc-v2';
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { /* ignore */ }
 const cfg = { ...DEFAULTS, ...(saved.cfg || {}) };
 const setup = { ...DEFAULT_SETUP, ...(saved.setup || {}) };
-const save = () => localStorage.setItem(LS_KEY, JSON.stringify({ cfg, setup }));
+// Only store settings the user changed, so improved defaults still reach them.
+const save = () => localStorage.setItem(LS_KEY, JSON.stringify({
+  cfg: Object.fromEntries(Object.entries(cfg).filter(([k, v]) => v !== DEFAULTS[k])), setup }));
 
 const nums = s => String(s).split(/[,\s;]+/).map(Number).filter(n => n > 0 && Number.isFinite(n));
 const counts = list => list.reduce((m, z) => (m[z] = (m[z] || 0) + 1, m), {});
@@ -76,7 +79,7 @@ function solve(t, flip = setup.flip) {
   checks.push({ ok: inSlot, msg: inSlot ? `Stud in slot (${fmt(r, 1)} mm from pivot)`
     : `Stud at ${fmt(r, 1)} mm is outside the slot (${cfg.rmin}–${cfg.rmax} mm)` });
 
-  const hub = +cfg.hub;
+  const hub = +cfg.hub, boss = +cfg.dboss / 2;
   const clash = new Set();
   const need = (cond, msg, ...ids) => { checks.push({ ok: cond, msg }); if (!cond) ids.forEach(i => clash.add(i)); };
   if (reach) {
@@ -86,9 +89,9 @@ function solve(t, flip = setup.flip) {
         `Driver ${t.driver}T vs output ${t.out}T: ${fmt(dDO - tipR(t.driver) - tipR(t.out), 1)} mm gap`, 'driver', 'out');
     } else {
       need(dSO - tipR(t.a) >= hub, `${t.a}T vs output shaft: ${fmt(dSO - tipR(t.a) - hub, 1)} mm clearance`, 'a');
-      need(dSD - tipR(t.b) >= hub, `${t.b}T vs driver shaft: ${fmt(dSD - tipR(t.b) - hub, 1)} mm clearance`, 'b');
+      need(dSD - tipR(t.b) >= boss, `${t.b}T vs driver shaft boss: ${fmt(dSD - tipR(t.b) - boss, 1)} mm clearance`, 'b');
       need(dDO - tipR(t.driver) >= hub, `Driver vs output shaft: ${fmt(dDO - tipR(t.driver) - hub, 1)} mm clearance`, 'driver');
-      need(dDO - tipR(t.out) >= hub, `Output vs driver shaft: ${fmt(dDO - tipR(t.out) - hub, 1)} mm clearance`, 'out');
+      need(dDO - tipR(t.out) >= boss, `Output vs driver shaft boss: ${fmt(dDO - tipR(t.out) - boss, 1)} mm clearance`, 'out');
     }
   }
 
@@ -193,6 +196,9 @@ function draw() {
   el('path', { class: 'body', d: 'M-140 -100H55V45H-43V145H-140Z' }, svg);
   el('rect', { class: 'body', x: -154, y: -115, width: 40, height: 15 }, svg);
   el('rect', { class: 'body', x: -56, y: -115, width: 40, height: 15 }, svg);
+  // Headstock (from drawing) and driver shaft boss
+  el('path', { class: 'body head', d: 'M-352 -300H19.4V-167.2L-13.3 -114.5H-153.4V-93.5H-170.1V-120H-352Z' }, svg);
+  el('circle', { class: 'boss', cx: cfg.dx, cy: cfg.dy, r: cfg.dboss / 2 }, svg);
 
   // Banjo
   const u = { x: g.S.x / g.r, y: g.S.y / g.r };
@@ -393,7 +399,7 @@ function switchTab(name) {
 }
 
 const MACHINE_FIELDS = { 'm-gears': 'gears', 'm-drivers': 'drivers', 'm-outputs': 'outputs', 'm-module': 'module',
-  'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
+  'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-dboss': 'dboss', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
 
 function loadMachineFields() {
   for (const [id, key] of Object.entries(MACHINE_FIELDS)) $(id).value = cfg[key];
