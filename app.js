@@ -19,6 +19,7 @@ const DEFAULTS = {
   rmin: 42, rmax: 146,                      // stud travel along the 120 mm slot
   hub: 12,                                  // shaft/nut clearance radius
   backlash: 0.15,
+  pa: 20,                                   // pressure angle (deg)
 };
 const DEFAULT_SETUP = { driver: 35, a: 100, compound: true, b: 50, out: 84, pos: 1 };
 
@@ -41,6 +42,18 @@ const pitchR = z => cfg.module * z / 2;
 const rootR = z => cfg.module * (z - 2.5) / 2;
 const meshDist = (z1, z2) => cfg.module * (z1 + z2) / 2 + Number(cfg.backlash || 0);
 const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+/* Contact ratio of a gear pair at actual centre distance a (standard addendum = module). */
+function contactRatio(z1, z2, a) {
+  const m = +cfg.module, al = cfg.pa * Math.PI / 180;
+  const r1 = m * z1 / 2, r2 = m * z2 / 2, rb1 = r1 * Math.cos(al), rb2 = r2 * Math.cos(al);
+  const ra1 = tipR(z1), ra2 = tipR(z2);
+  const aw = Math.acos(Math.min(1, (r1 + r2) * Math.cos(al) / a));
+  return (Math.sqrt(ra1 * ra1 - rb1 * rb1) + Math.sqrt(ra2 * ra2 - rb2 * rb2) - a * Math.sin(aw)) / (Math.PI * m * Math.cos(al));
+}
+const undercutLimit = () => Math.round(2 / Math.sin(cfg.pa * Math.PI / 180) ** 2);
+const fmtP = v => fmt(v, 3);
+const knobs = pos => pos <= 3 ? { left: String(pos), right: 'S' } : { left: 'S', right: String(pos) };
+
 const fmt = (v, d = 3) => Number.isFinite(v) ? (+v.toFixed(d)).toString() : '–';
 
 function pitchOf(t, pos) {
@@ -65,8 +78,8 @@ function solve(t) {
     const u = { x: D.x / L, y: D.y / L };
     S = { x: u.x * r, y: u.y * r };
     checks.push({ ok: false, msg: L > r + d
-      ? `Gears can't reach: short by ${fmt(L - r - d, 1)} mm`
-      : `Gears too big: overlap by ${fmt(Math.abs(r - d) - L, 1)} mm` });
+      ? `Gears can't reach each other: ${fmt(L - r - d, 1)} mm short`
+      : `Gears too big for the shaft spacing: ${fmt(Math.abs(r - d) - L, 1)} mm overlap` });
   } else {
     const a = (r * r - d * d + L * L) / (2 * L);
     const h = Math.sqrt(Math.max(0, r * r - a * a));
@@ -79,9 +92,24 @@ function solve(t) {
     S = cands[0].p;
   }
 
+  // Meshing: contact ratio of each driven pair, undercut on small gears
+  const pairs = [[t.driver, t.a, d, ['driver', 'a']], [B, t.out, r, [t.compound ? 'b' : 'a', 'out']]];
+  if (reach) for (const [z1, z2, cd, ids] of pairs) {
+    const eps = contactRatio(z1, z2, cd);
+    const ok = eps >= 1.2;
+    checks.push({ ok, kind: 'mesh', msg: ok
+      ? `${z1}T ↔ ${z2}T mesh: contact ratio ${fmt(eps, 2)}`
+      : `${z1}T ↔ ${z2}T mesh too loose: contact ratio ${fmt(eps, 2)} (needs ≥ 1.2)` });
+  }
+  const zmin = undercutLimit();
+  const small = uniq([t.driver, t.a, B, t.out]).filter(z => z < zmin);
+  checks.push({ ok: !small.length, kind: 'mesh', msg: small.length
+    ? `${small.join('T, ')}T below ${zmin} teeth: undercut, rough meshing`
+    : `No undercut (all gears ≥ ${zmin} teeth)` });
+
   const inSlot = r >= cfg.rmin && r <= cfg.rmax;
   checks.push({ ok: inSlot, msg: inSlot ? `Stud in slot (${fmt(r, 1)} mm from pivot)`
-    : `Stud at ${fmt(r, 1)} mm is outside the slot (${cfg.rmin}–${cfg.rmax} mm)` });
+    : `Stud would sit ${fmt(r, 1)} mm from the pivot, outside the slot (${cfg.rmin}–${cfg.rmax} mm)` });
 
   const hub = +cfg.hub, boss = +cfg.dboss / 2;
   const clash = new Set();
@@ -90,12 +118,14 @@ function solve(t) {
     const dDO = dist(D, O), dSO = dist(S, O), dSD = dist(S, D);
     if (!t.compound) {
       need(dDO >= tipR(t.driver) + tipR(t.out) + 0.5,
-        `Driver ${t.driver}T vs output ${t.out}T: ${fmt(dDO - tipR(t.driver) - tipR(t.out), 1)} mm gap`, 'driver', 'out');
+        (dDO >= tipR(t.driver) + tipR(t.out) + 0.5
+          ? `${t.driver}T and ${t.out}T (same plane) clear each other by ${fmt(dDO - tipR(t.driver) - tipR(t.out), 1)} mm`
+          : `${t.driver}T and ${t.out}T are in the same plane and touch (${fmt(dDO - tipR(t.driver) - tipR(t.out), 1)} mm)`), 'driver', 'out');
     } else {
-      need(dSO - tipR(t.a) >= hub, `${t.a}T vs output shaft: ${fmt(dSO - tipR(t.a) - hub, 1)} mm clearance`, 'a');
-      need(dSD - tipR(t.b) >= boss, `${t.b}T vs driver shaft boss: ${fmt(dSD - tipR(t.b) - boss, 1)} mm clearance`, 'b');
-      need(dDO - tipR(t.driver) >= hub, `Driver vs output shaft: ${fmt(dDO - tipR(t.driver) - hub, 1)} mm clearance`, 'driver');
-      need(dDO - tipR(t.out) >= boss, `Output vs driver shaft boss: ${fmt(dDO - tipR(t.out) - boss, 1)} mm clearance`, 'out');
+      need(dSO - tipR(t.a) >= hub, `${t.a}T clears the gearbox shaft by ${fmt(dSO - tipR(t.a) - hub, 1)} mm`, 'a');
+      need(dSD - tipR(t.b) >= boss, `${t.b}T clears the driver boss by ${fmt(dSD - tipR(t.b) - boss, 1)} mm`, 'b');
+      need(dDO - tipR(t.driver) >= hub, `${t.driver}T clears the gearbox shaft by ${fmt(dDO - tipR(t.driver) - hub, 1)} mm`, 'driver');
+      need(dDO - tipR(t.out) >= boss, `${t.out}T clears the driver boss by ${fmt(dDO - tipR(t.out) - boss, 1)} mm`, 'out');
     }
   }
 
@@ -111,7 +141,9 @@ function solve(t) {
   const have = counts(nums(cfg.gears));
   const used = counts([t.driver, t.a, ...(t.compound ? [t.b] : []), t.out]);
   const short = Object.entries(used).filter(([z, n]) => (have[z] || 0) < n).map(([z]) => z + 'T');
-  if (short.length) checks.push({ ok: false, msg: `Not enough in inventory: ${short.join(', ')}` });
+  if (short.length) checks.push({ ok: false, msg: `You don't have enough ${short.join(', ')} gears` });
+  if (!reach) { clash.add('driver'); clash.add('a'); }
+  if (!inSlot) { clash.add('a'); clash.add('b'); }
 
   const fits = checks.every(c => c.ok);
   const angle = Math.atan2(S.y, S.x) * 180 / Math.PI;
@@ -282,8 +314,8 @@ function draw() {
         'text-anchor': 'middle', transform: `rotate(${deg} ${mx - Math.sin(a) * off} ${my + Math.cos(a) * off})` }, svg);
       n.textContent = text;
     };
-    dimLine(g.D, g.S, `${fmt(g.d, 2)}`);
-    dimLine(g.S, g.O, `${fmt(g.r, 2)}`);
+    dimLine(g.D, g.S, `${fmt(g.d, 2)} mm`);
+    dimLine(g.S, g.O, `${fmt(g.r, 2)} mm`);
   }
 
   // Fit viewBox to content
@@ -351,6 +383,50 @@ function buildSetupControls() {
   }
 }
 
+function knobHTML(pos) {
+  const k = knobs(pos);
+  const b = v => `<b class="${v === 'S' ? 's' : ''}">${v}</b>`;
+  return `Left knob ${b(k.left)} &nbsp; Right knob ${b(k.right)}`;
+}
+const knobText = pos => { const k = knobs(pos); return `L ${k.left} · R ${k.right}`; };
+
+function assemblyRows(t) {
+  // Plate convention: back = next to the machine, front = outside.
+  return t.compound ? [
+    ['Top (driver) shaft', t.driver + 'T', ''],
+    ['Banjo stud', t.a + 'T', t.b + 'T'],
+    ['Gearbox shaft', 'spacer', t.out + 'T'],
+  ] : [
+    ['Top (driver) shaft', t.driver + 'T', ''],
+    ['Banjo stud', t.a + 'T (idler)', ''],
+    ['Gearbox shaft', t.out + 'T', 'spacer'],
+  ];
+}
+
+/* Mark dropdown options that would make the current setup fail. */
+function markOptions() {
+  const t = currentTrain();
+  for (const [id, key] of [['s-driver', 'driver'], ['s-a', 'a'], ['s-b', 'b'], ['s-out', 'out']]) {
+    for (const o of $(id).options) {
+      const alt = { ...t, [key]: +o.value };
+      if (key === 'a' && !t.compound) alt.b = alt.a;
+      o.textContent = `${o.value}T` + (solve(alt).fits ? '' : '  — won’t fit');
+    }
+  }
+}
+
+function nearestFitting(p) {
+  let best = null;
+  for (const t of allTrains()) {
+    if (!solve(t).fits) continue;
+    for (let pos = 1; pos <= 6; pos++) {
+      const q = pitchOf(t, pos), e = Math.abs(q - p) / p;
+      if (!best || e < best.e - 1e-12 || (Math.abs(e - best.e) < 1e-12 && !t.compound && best.t.compound)) best = { t, pos, q, e };
+    }
+  }
+  return best;
+}
+
 function update() {
   save();
   $('row-b').classList.toggle('hidden', !setup.compound);
@@ -358,21 +434,48 @@ function update() {
   const t = currentTrain();
   const g = solve(t);
   const p = pitchOf(t, setup.pos);
-  $('r-pitch').textContent = fmt(p, 4);
+  const fails = g.checks.filter(c => !c.ok);
+
+  $('r-card').classList.toggle('bad', !g.fits);
+  $('r-verdict').className = 'verdict ' + (g.fits ? 'ok' : 'bad');
+  $('r-verdict').textContent = g.fits ? '✓ Fits and meshes on the machine'
+    : `✗ Won’t work: ${fails[0].msg}` + (fails.length > 1 ? ` (+${fails.length - 1} more)` : '');
+  $('r-pitch').textContent = fmtP(p);
   $('r-tpi').textContent = fmt(25.4 / p, 2);
+  $('r-knobs').innerHTML = knobHTML(setup.pos);
+  $('r-knobhint').textContent = '(' + knobText(setup.pos) + ')';
   $('r-status').innerHTML = g.checks.map(c => `<div class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${c.msg}</div>`).join('');
+  if (!g.fits) $('r-status').parentElement.open = true;
+
+  const sug = $('r-suggest'); sug.textContent = '';
+  if (!g.fits) {
+    const n = nearestFitting(p);
+    if (n) {
+      const btn = document.createElement('button');
+      btn.className = 'suggest';
+      btn.innerHTML = `Closest setup that works: <b>${trainLabel(n.t)}</b>, ${knobText(n.pos)} → ${fmtP(n.q)} mm` +
+        (n.e < 1e-9 ? ' (same pitch)' : ` (${n.q > p ? '+' : ''}${fmt((n.q - p) / p * 100, 1)}%)`);
+      btn.onclick = () => loadTrain(n.t, n.pos);
+      sug.appendChild(btn);
+    }
+  }
+
+  $('r-asm').innerHTML = '<thead><tr><th>Shaft</th><th>Back</th><th>Front</th></tr></thead><tbody>' +
+    assemblyRows(t).map(([k, b, f]) => `<tr><td>${k}</td><td class="${b && b !== 'spacer' ? 'g' : 'none'}">${b || '—'}</td>` +
+      `<td class="${f && f !== 'spacer' ? 'g' : 'none'}">${f || '—'}</td></tr>`).join('') + '</tbody>';
 
   const ratio = (t.driver / t.a) * ((t.compound ? t.b : t.a) / t.out);
   const rows = [
     ['Train', trainLabel(t)],
-    ['Gear ratio (driver → output)', `${fmt(ratio, 5)}  (1 : ${fmt(1 / ratio, 4)})`],
-    ['Gearbox factor (pos. ' + setup.pos + ')', fmt(boxFactors()[setup.pos - 1], 4)],
+    ['Gear ratio (driver → gearbox gear)', `${fmt(ratio, 5)}  (1 : ${fmt(1 / ratio, 4)})`],
+    ['Gearbox factor', fmt(boxFactors()[setup.pos - 1], 4)],
     ['Stud distance from pivot', fmt(g.r, 2) + ' mm'],
     ['Driver ↔ stud centre distance', fmt(g.d, 2) + ' mm'],
     ['Banjo arm angle', g.reach ? fmt(g.angle, 1) + '°' : '–'],
   ];
   $('r-geom').innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
 
+  markOptions();
   draw();
   renderFind();
   renderChart();
@@ -387,39 +490,47 @@ function loadTrain(t, pos) {
 
 function renderFind() {
   const v = parseFloat($('f-target').value);
-  const tbl = $('f-results');
-  if (!(v > 0)) { tbl.innerHTML = ''; return; }
+  const tbl = $('f-results'), msg = $('f-msg');
+  if (!(v > 0)) { tbl.innerHTML = ''; msg.textContent = 'Enter a target pitch.'; return; }
   const target = $('f-unit').value === 'tpi' ? 25.4 / v : v;
+  const tol = Math.max(0, parseFloat($('f-tol').value) || 0) / 100;
   const fitOnly = $('f-fitonly').checked;
-  const res = [];
+  // One row per distinct pitch: prefer setups that fit, then simple trains, then lower gearbox positions.
+  const byPitch = new Map();
   for (const t of allTrains()) {
-    const g = solve(t);
-    if (fitOnly && !g.fits) continue;
+    const fits = solve(t).fits;
+    if (fitOnly && !fits) continue;
     for (let pos = 1; pos <= 6; pos++) {
-      const p = pitchOf(t, pos);
-      res.push({ t, pos, p, err: (p - target) / target, fits: g.fits });
+      const p = pitchOf(t, pos), key = p.toFixed(6);
+      const r = { t, pos, p, err: (p - target) / target, fits };
+      const cur = byPitch.get(key);
+      const better = !cur || (r.fits && !cur.fits) || (r.fits === cur.fits && !r.t.compound && cur.t.compound);
+      if (better) byPitch.set(key, r);
     }
   }
-  res.sort((a, b) => Math.abs(a.err) - Math.abs(b.err) || (b.fits - a.fits) || (a.t.compound - b.t.compound));
-  const top = res.slice(0, 40);
-  tbl.innerHTML = `<thead><tr><th>Train</th><th>Pos</th><th>Pitch mm</th><th>TPI</th><th>Error</th></tr></thead><tbody>` +
-    top.map((r, i) => `<tr data-i="${i}" class="${r.fits ? '' : 'nofit'}"><td>${trainLabel(r.t)}${r.fits ? '' : ' ✗'}</td><td>${r.pos}</td>` +
-      `<td>${fmt(r.p, 4)}</td><td>${fmt(25.4 / r.p, 2)}</td>` +
-      `<td class="${Math.abs(r.err) < 1e-9 ? 'err0' : ''}">${Math.abs(r.err) < 1e-9 ? 'exact' : (r.err > 0 ? '+' : '') + fmt(r.err * 100, 3) + '%'}</td></tr>`).join('') +
-    `</tbody>`;
-  if (!top.length) tbl.innerHTML = '<tr><td class="hint">No setups found.</td></tr>';
-  tbl.querySelectorAll('tbody tr[data-i]').forEach(tr => tr.onclick = () => { const r = top[+tr.dataset.i]; loadTrain(r.t, r.pos); });
+  const all = [...byPitch.values()].sort((a, b) => Math.abs(a.err) - Math.abs(b.err));
+  let rows = all.filter(r => Math.abs(r.err) <= tol + 1e-12);
+  if (rows.length) msg.textContent = `${rows.length} setup${rows.length > 1 ? 's' : ''} within ±${fmt(tol * 100, 2)}%. Click a row to load it.`;
+  else { rows = all.slice(0, 5); msg.textContent = `Nothing within ±${fmt(tol * 100, 2)}% with your gears. Closest options — click to load:`; }
+  tbl.innerHTML = rows.length ? `<thead><tr><th>Train</th><th>Knobs</th><th>Pitch</th><th>Error</th></tr></thead><tbody>` +
+    rows.map((r, i) => `<tr data-i="${i}" class="${r.fits ? '' : 'nofit'}"><td>${trainLabel(r.t)}${r.fits ? '' : ' ✗'}</td><td>${knobText(r.pos)}</td>` +
+      `<td>${fmtP(r.p)} mm</td>` +
+      `<td class="${Math.abs(r.err) < 1e-9 ? 'err0' : ''}">${Math.abs(r.err) < 1e-9 ? 'exact' : (r.err > 0 ? '+' : '') + fmt(r.err * 100, 1) + '%'}</td></tr>`).join('') +
+    `</tbody>` : '';
+  tbl.querySelectorAll('tbody tr[data-i]').forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; loadTrain(r.t, r.pos); });
 }
 
 function renderChart() {
   const cur = trainLabel(currentTrain());
   const trains = allTrains().map(t => ({ t, g: solve(t), p1: pitchOf(t, 1) }))
     .sort((a, b) => (b.g.fits - a.g.fits) || a.p1 - b.p1);
-  const head = `<tr><th>Train</th>${[1, 2, 3, 4, 5, 6].map(i => `<th>${i}</th>`).join('')}</tr>`;
-  const body = trains.map((r, i) => `<tr data-i="${i}" class="${trainLabel(r.t) === cur ? 'cur' : ''}"><td>${trainLabel(r.t)}</td>` +
-    [1, 2, 3, 4, 5, 6].map(pos => `<td class="${r.g.fits ? '' : 'nofit'}" data-pos="${pos}">${fmt(pitchOf(r.t, pos), 3)}</td>`).join('') + '</tr>').join('');
+  const head = `<tr><th>Train</th>${[1, 2, 3, 4, 5, 6].map(i => `<th>${knobText(i).replace(' · ', '<br>')}</th>`).join('')}</tr>`;
+  const firstBad = trains.findIndex(r => !r.g.fits);
+  const body = trains.map((r, i) => (i === firstBad ? `<tr class="sep"><td colspan="7">Won’t fit on this machine</td></tr>` : '') +
+    `<tr data-i="${i}" class="${trainLabel(r.t) === cur ? 'cur' : ''} ${r.g.fits ? '' : 'nofit-row'}"><td>${trainLabel(r.t)}</td>` +
+    [1, 2, 3, 4, 5, 6].map(pos => `<td class="${r.g.fits ? '' : 'nofit'}" data-pos="${pos}">${fmtP(pitchOf(r.t, pos))}</td>`).join('') + '</tr>').join('');
   $('c-table').innerHTML = `<table><thead>${head}</thead><tbody>${body}</tbody></table>`;
-  $('c-table').querySelectorAll('tbody td[data-pos]').forEach(td => td.onclick = () => {
+  $('c-table').querySelectorAll('tbody tr[data-i] td[data-pos]').forEach(td => td.onclick = () => {
     const r = trains[+td.parentElement.dataset.i]; loadTrain(r.t, +td.dataset.pos);
   });
 }
@@ -430,7 +541,7 @@ function switchTab(name) {
 }
 
 const MACHINE_FIELDS = { 'm-gears': 'gears', 'm-drivers': 'drivers', 'm-outputs': 'outputs', 'm-module': 'module',
-  'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-dboss': 'dboss', 'm-bx': 'bx', 'm-by': 'by', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
+  'm-pa': 'pa', 'm-k': 'k', 'm-box': 'box', 'm-dx': 'dx', 'm-dy': 'dy', 'm-dboss': 'dboss', 'm-bx': 'bx', 'm-by': 'by', 'm-rmin': 'rmin', 'm-rmax': 'rmax', 'm-hub': 'hub', 'm-backlash': 'backlash' };
 
 function loadMachineFields() {
   for (const [id, key] of Object.entries(MACHINE_FIELDS)) $(id).value = cfg[key];
@@ -446,7 +557,7 @@ function init() {
       buildSetupControls(); update();
     });
   }
-  $('m-reset').onclick = () => { Object.assign(cfg, DEFAULTS); loadMachineFields(); buildSetupControls(); update(); };
+  $('m-reset').onclick = () => { if (!confirm('Reset all machine settings to the defaults?')) return; Object.assign(cfg, DEFAULTS); loadMachineFields(); buildSetupControls(); update(); };
 
   $('s-driver').onchange = e => { setup.driver = +e.target.value; update(); };
   $('s-a').onchange = e => { setup.a = +e.target.value; update(); };
@@ -454,7 +565,7 @@ function init() {
   $('s-out').onchange = e => { setup.out = +e.target.value; update(); };
   $('s-compound').onchange = e => { setup.compound = e.target.checked; update(); };
   $('dims').onchange = draw;
-  for (const id of ['f-target', 'f-unit', 'f-fitonly']) $(id).addEventListener('input', renderFind);
+  for (const id of ['f-target', 'f-unit', 'f-fitonly', 'f-tol']) $(id).addEventListener('input', renderFind);
 
   buildSetupControls();
   update();

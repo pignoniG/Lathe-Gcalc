@@ -42,7 +42,13 @@ h1 { font-size: 18px; margin: 0; }
 .sub { color: var(--muted); font-size: 13px; }
 
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
-@media (max-width: 900px) { main { grid-template-columns: 1fr; } .stage { height: 70vh; } }
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+  .stage { height: 42vh; }
+  .sub { display: none; }
+  header { padding: 8px 14px; }
+  .stage-bar { padding: 4px 14px; }
+}
 
 .stage { position: relative; display: flex; flex-direction: column; min-height: 0; }
 #view { flex: 1; width: 100%; min-height: 0; }
@@ -99,6 +105,9 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 #c-table tr.cur td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 #c-table td.nofit { text-decoration: line-through; color: var(--muted); }
 #c-table tbody tr { cursor: pointer; }
+#c-table td:first-child { white-space: nowrap; }
+#c-table tbody tr.nofit-row td:first-child { color: var(--muted); }
+#c-table tr.sep td { padding-top: 14px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
 
 .hint { color: var(--muted); font-size: 13px; }
 button.link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }
@@ -123,3 +132,23 @@ button.link { border: 0; background: none; color: var(--accent); cursor: pointer
 #view .dim-t { fill: var(--accent); font-size: 5.5px; }
 #view .lbl { font-size: 7px; font-weight: 650; text-anchor: middle; dominant-baseline: middle; fill: var(--ink); paint-order: stroke; stroke: var(--bg); stroke-width: 1.6px; }
 #view .warn-ln { stroke: var(--bad); stroke-width: .6; stroke-dasharray: 2 1.5; }
+
+.verdict { font-weight: 650; margin-bottom: 8px; font-size: 14px; }
+.verdict.ok { color: var(--ok); }
+.verdict.bad { color: var(--bad); }
+.result.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 6%, transparent); }
+.result.bad .pitch, .result.bad .tpi { color: var(--muted); text-decoration: line-through; }
+.knobs { margin-top: 8px; font-weight: 600; }
+.knobs b { display: inline-block; min-width: 22px; padding: 1px 6px; border-radius: 5px; background: var(--accent); color: #fff; text-align: center; }
+.knobs b.s { background: var(--line); color: var(--muted); }
+details { margin-top: 10px; font-size: 13px; }
+summary { cursor: pointer; color: var(--muted); }
+.suggest { margin-top: 10px; display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 7px;
+  border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink); cursor: pointer; }
+.assembly { margin-bottom: 16px; }
+.assembly h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.assembly table { font-size: 13px; }
+.assembly th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.assembly td { padding: 6px; border-bottom: 1px solid var(--line); }
+.assembly td.g { font-weight: 650; }
+.assembly td.none { color: var(--muted); }

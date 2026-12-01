@@ -31,23 +31,31 @@
 
       <!-- SETUP -->
       <div class="tab" id="tab-setup">
-        <div class="result">
-          <div class="pitch"><span id="r-pitch">–</span><small>mm</small></div>
+        <div class="result" id="r-card">
+          <div class="verdict" id="r-verdict"></div>
+          <div class="pitch"><span id="r-pitch">–</span><small>mm pitch</small></div>
           <div class="tpi"><span id="r-tpi">–</span> TPI</div>
-          <div id="r-status" class="status"></div>
+          <div class="knobs" id="r-knobs"></div>
+          <div id="r-suggest"></div>
+          <details><summary>Fit checks</summary><div id="r-status" class="status"></div></details>
+        </div>
+
+        <div class="assembly">
+          <h3>Mount the gears</h3>
+          <table id="r-asm"></table>
         </div>
 
         <div class="grid">
-          <label>Driver <small>(spindle side)</small>
+          <label>Driver gear <small>(top shaft, from the spindle)</small>
             <select id="s-driver"></select></label>
-          <label>Stud gear A <small>(meshes driver)</small>
+          <label>Banjo stud gear <small>(meshes the driver)</small>
             <select id="s-a"></select></label>
-          <label class="check"><input type="checkbox" id="s-compound"> Compound (second gear on stud)</label>
-          <label id="row-b">Stud gear B <small>(meshes output)</small>
+          <label class="check"><input type="checkbox" id="s-compound"> Second gear on the stud (compound)</label>
+          <label id="row-b">Second stud gear <small>(front, meshes the gearbox gear)</small>
             <select id="s-b"></select></label>
-          <label>Output <small>(gearbox input)</small>
+          <label>Gearbox gear <small>(on the banjo pivot)</small>
             <select id="s-out"></select></label>
-          <label>Gearbox position
+          <label>Gearbox position <small id="r-knobhint"></small>
             <div class="seg" id="s-pos"></div></label>
         </div>
 
@@ -61,9 +69,11 @@
             <input type="number" id="f-target" value="1.75" step="any" min="0"></label>
           <label>Unit
             <select id="f-unit"><option value="mm">mm pitch</option><option value="tpi">TPI</option></select></label>
-          <label class="check wide"><input type="checkbox" id="f-fitonly" checked> Only setups that fit on the banjo</label>
+          <label>Tolerance (±%)
+            <input type="number" id="f-tol" value="1" step="any" min="0"></label>
+          <label class="check"><input type="checkbox" id="f-fitonly" checked> Only setups that fit</label>
         </div>
-        <p class="hint">Click a row to load it into Setup.</p>
+        <p class="hint" id="f-msg">Click a row to load it into Setup.</p>
         <table class="list" id="f-results"></table>
       </div>
 
@@ -81,6 +91,7 @@
           <label>Gears that fit the driver shaft<input type="text" id="m-drivers"></label>
           <label>Gears that fit the output shaft<input type="text" id="m-outputs"></label>
           <label>Module (mm)<input type="number" id="m-module" step="any"></label>
+          <label>Pressure angle (°)<input type="number" id="m-pa" step="any"></label>
           <label>Leadscrew constant K <small>(mm / output rev at pos. 1)</small>
             <input type="number" id="m-k" step="any"></label>
           <label class="wide">Gearbox factors, positions 1–6
