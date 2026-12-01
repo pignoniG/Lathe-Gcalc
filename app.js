@@ -251,11 +251,13 @@ function draw() {
     gears.push(obj);
     return obj;
   };
-  const back = t.compound ? 'back' : 'front';
+  // Per the thread plate: driver + A always in the back plane; B + output in front for
+  // compound, while a simple train moves the output gear back into the driver's plane.
+  const back = 'back';
   const gD = addGear('driver', t.driver, g.D, back);
   const gA = addGear('a', t.a, g.S, back);
   const gB = t.compound ? addGear('b', t.b, g.S, 'front') : gA;
-  const gO = addGear('out', t.out, g.O, 'front');
+  const gO = addGear('out', t.out, g.O, t.compound ? 'front' : 'back');
 
   // Shafts
   for (const c of [g.D, g.S, g.O]) el('circle', { class: 'shaft', cx: c.x, cy: c.y, r: 4 }, svg);
